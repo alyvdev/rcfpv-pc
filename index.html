@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC FPV · PC Controller</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --line: #262b36; --text: #e6e8ec;
+    --mute: #8b93a3; --accent: #4da3ff; --ok: #3ecf8e; --bad: #ff5d5d; --warn: #ffb84d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--line); font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); }
+  .pill.ok .dot { background: var(--ok); }
+  .pill.wait .dot { background: var(--warn); }
+  .hint { color: var(--mute); font-size: 13px; margin: 10px 0 0; min-height: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .card h2 { font-size: 12px; margin: 0 0 10px; color: var(--mute); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+  canvas { width: 100%; aspect-ratio: 1; display: block; background: #0c0e12; border-radius: 10px; border: 1px solid var(--line); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font: inherit; color: var(--text); background: #20252f; border: 1px solid var(--line);
+    border-radius: 9px; padding: 10px 14px; cursor: pointer; }
+  button:hover { border-color: #3a4252; background: #262c38; }
+  button:active { transform: translateY(1px); }
+  button.primary { background: #1d3a5c; border-color: #2c5a8c; }
+  button.danger { background: #4a1c1f; border-color: #7a2c31; flex: 1; }
+  button.on { outline: 2px solid var(--accent); }
+  kbd { background: #0c0e12; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+    padding: 1px 6px; font: 12px ui-monospace, Consolas, monospace; color: var(--text); }
+  .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; color: var(--mute); }
+  .keys b { color: var(--text); font-weight: 500; }
+  label.chk { display: inline-flex; align-items: center; gap: 6px; color: var(--mute); font-size: 13px; margin-right: 12px; }
+  .mono { font: 12px ui-monospace, Consolas, monospace; color: var(--mute); word-break: break-all; }
+  .stack > * + * { margin-top: 12px; }
+  .vwrap { position: relative; background: #0c0e12; border: 1px solid var(--line); border-radius: 10px; min-height: 220px; overflow: hidden; }
+  #video { display: block; margin: 0 auto; max-width: 100%; max-height: 480px; }
+  #vph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--mute); font-size: 13px; pointer-events: none; }
+  input[type=range] { vertical-align: middle; width: 110px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>RC FPV · PC Controller</h1>
+    <span id="pill" class="pill"><span class="dot"></span><span id="pillText">Looking for drone…</span></span>
+  </header>
+  <p id="hint" class="hint"></p>
+  <p id="links" class="hint"></p>
+
+  <div class="card" style="margin-top:16px">
+    <h2>Camera <span id="vinfo" class="mono" style="text-transform:none;letter-spacing:0"></span></h2>
+    <div class="vwrap"><img id="video" alt=""><div id="vph">Waiting for video…</div></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Left stick · altitude / yaw</h2>
+      <canvas id="padL" width="300" height="300"></canvas>
+    </div>
+    <div class="card">
+      <h2>Right stick · forward-back / sideways</h2>
+      <canvas id="padR" width="300" height="300"></canvas>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card stack">
+      <h2>Commands</h2>
+      <div class="row">
+        <button class="primary" data-cmd="takeoff">Take off <kbd>T</kbd></button>
+        <button class="primary" data-cmd="land">Land <kbd>L</kbd></button>
+      </div>
+      <div class="row">
+        <button class="danger" data-cmd="estop">EMERGENCY STOP <kbd>Space</kbd></button>
+      </div>
+      <div class="row">
+        <button data-cmd="headless">Headless <kbd>H</kbd></button>
+        <button data-cmd="calibrate">Gyro calibration <kbd>C</kbd></button>
+        <button data-cmd="flip">Flip <kbd>F</kbd></button>
+      </div>
+      <div>
+        <div class="mono" style="margin-bottom:6px">Speed</div>
+        <div class="row" id="speedRow">
+          <button data-speed="0.3">30%</button>
+          <button data-speed="0.6">60%</button>
+          <button data-speed="1">100%</button>
+        </div>
+      </div>
+      <div>
+        <div class="mono" style="margin-bottom:6px">Invert an axis if it feels reversed (check on the first test)</div>
+        <label class="chk"><input type="checkbox" data-inv="pitch"> forward/back</label>
+        <label class="chk"><input type="checkbox" data-inv="roll"> left/right</label>
+        <label class="chk"><input type="checkbox" data-inv="yaw"> yaw</label>
+        <label class="chk"><input type="checkbox" data-inv="thr"> up/down</label>
+      </div>
+      <div>
+        <div class="mono" style="margin-bottom:6px">Altitude assist (camera-based) <kbd>Q</kbd></div>
+        <div class="row" style="align-items:center">
+          <button id="assistBtn">Off</button>
+          <label class="chk">gain <input type="range" id="gain" min="0.5" max="3" step="0.1" value="1.5"></label>
+          <label class="chk"><input type="checkbox" id="assistInv"> invert sign</label>
+        </div>
+        <div class="mono" id="assistInfo" style="margin-top:6px">—</div>
+      </div>
+    </div>
+
+    <div class="card stack">
+      <h2>Keyboard</h2>
+      <div class="keys">
+        <div><kbd>W</kbd> <kbd>S</kbd></div><b>up / down</b>
+        <div><kbd>A</kbd> <kbd>D</kbd></div><b>turn left / right</b>
+        <div><kbd>↑</kbd> <kbd>↓</kbd></div><b>forward / back</b>
+        <div><kbd>←</kbd> <kbd>→</kbd></div><b>move left / right</b>
+        <div><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></div><b>speed 30 / 60 / 100%</b>
+        <div><kbd>Q</kbd></div><b>toggle altitude assist</b>
+        <div><kbd>Space</kbd></div><b>emergency stop (motors cut immediately)</b>
+      </div>
+      <div>
+        <div class="mono" style="margin-bottom:4px">Last packet sent</div>
+        <div class="mono" id="pkt">—</div>
+        <div class="mono" id="stat" style="margin-top:6px">—</div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+
+// ---------- input ----------
+const held = new Set();
+let speed = parseFloat(localStorage.getItem('speed') || '0.6');
+const invert = JSON.parse(localStorage.getItem('invert2') || '{"pitch":false,"roll":false,"yaw":false,"thr":false}');
+
+let assistThr = 0;
+function axes() {
+  const k = (n) => (held.has(n) ? 1 : 0);
+  return {
+    thr: (k('w') - k('s')) || assistThr,
+    yaw: k('d') - k('a'),
+    pitch: k('arrowup') - k('arrowdown'),
+    roll: k('arrowright') - k('arrowleft'),
+  };
+}
+function sendInput() { post('/api/input', { ...axes(), speed, invert }); }
+
+const CMD_KEYS = { t: 'takeoff', l: 'land', ' ': 'estop', h: 'headless', c: 'calibrate', f: 'flip' };
+function cmd(name) {
+  post('/api/cmd', { cmd: name }); flash(name);
+  if (name === 'land' || name === 'estop') setAssist(false);
+  if (name === 'takeoff') A.integ = 0;
+}
+function flash(name) {
+  const b = $(`[data-cmd="${name}"]`); if (!b) return;
+  b.classList.add('on'); setTimeout(() => b.classList.remove('on'), 400);
+}
+function setSpeed(v) {
+  speed = v; localStorage.setItem('speed', v);
+  document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('on', parseFloat(b.dataset.speed) === v));
+  sendInput();
+}
+
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) e.preventDefault();
+  if (e.repeat) return;
+  if (key in CMD_KEYS) { cmd(CMD_KEYS[key]); return; }
+  if (key === 'q') return toggleAssist();
+  if (key === '1') return setSpeed(0.3);
+  if (key === '2') return setSpeed(0.6);
+  if (key === '3') return setSpeed(1);
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
+    held.add(key); sendInput();
+  }
+});
+addEventListener('keyup', (e) => { if (held.delete(e.key.toLowerCase())) sendInput(); });
+// go neutral immediately when the window loses focus
+const release = () => { held.clear(); sendInput(); };
+addEventListener('blur', release);
+document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+setInterval(sendInput, 150); // the server neutralises itself if it hears nothing for 0.6 s
+
+document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', () => { cmd(b.dataset.cmd); b.blur(); }));
+document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => { setSpeed(parseFloat(b.dataset.speed)); b.blur(); }));
+document.querySelectorAll('[data-inv]').forEach(c => {
+  c.checked = !!invert[c.dataset.inv];
+  c.addEventListener('change', () => {
+    invert[c.dataset.inv] = c.checked;
+    localStorage.setItem('invert2', JSON.stringify(invert));
+    sendInput(); c.blur();
+  });
+});
+setSpeed(speed);
+
+// ---------- stick pads ----------
+function drawPad(id, x, y) {
+  const cv = $(id), g = cv.getContext('2d'), w = cv.width, c = w / 2, r = w * 0.4;
+  g.clearRect(0, 0, w, w);
+  g.strokeStyle = '#2a3040'; g.lineWidth = 2;
+  g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.stroke();
+  g.beginPath(); g.moveTo(c - r, c); g.lineTo(c + r, c); g.moveTo(c, c - r); g.lineTo(c, c + r); g.stroke();
+  const px = c + x * r * 0.85, py = c - y * r * 0.85;
+  g.fillStyle = '#4da3ff'; g.beginPath(); g.arc(px, py, 16, 0, Math.PI * 2); g.fill();
+}
+
+
+// ---------- video ----------
+const vid = $('#video');
+function startVideo() { vid.src = '/video.mjpg?' + Date.now(); }
+vid.addEventListener('error', () => setTimeout(startVideo, 1000));
+startVideo();
+
+// ---------- altitude assist: vertical image shift between frames ----------
+const W = 96, H = 72, M = 8; // M = maximum shift (pixels)
+const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+const cx = cv.getContext('2d', { willReadFrequently: true });
+const A = { on: false, prev: null, ref: null, refT: 0, t: 0, v: 0, integ: 0, conf: 0, lastNew: 0, cmd: 0 };
+
+function grab() {
+  cx.drawImage(vid, 0, 0, W, H);
+  const d = cx.getImageData(0, 0, W, H).data, g = new Float32Array(W * H);
+  for (let i = 0; i < W * H; i++) g[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2];
+  return g;
+}
+function sad(a, b, s) { // a[y] <-> b[y+s]
+  let sum = 0, n = 0;
+  for (let y = M; y < H - M; y++) {
+    const ra = y * W, rb = (y + s) * W;
+    for (let x = 0; x < W; x += 1) { sum += Math.abs(a[ra + x] - b[rb + x]); n++; }
+  }
+  return sum / n;
+}
+// dy > 0: the scene moves DOWN in the image = the camera is rising
+function measure(a, b) {
+  const e = []; for (let s = -M; s <= M; s++) e.push(sad(a, b, s));
+  let bi = 0; for (let i = 1; i < e.length; i++) if (e[i] < e[bi]) bi = i;
+  let dy = bi - M;
+  if (bi > 0 && bi < e.length - 1) {
+    const d = e[bi - 1] - 2 * e[bi] + e[bi + 1];
+    if (d > 0) dy += 0.5 * (e[bi - 1] - e[bi + 1]) / d;
+  }
+  const mean = e.reduce((p, c) => p + c, 0) / e.length;
+  let tex = 0; for (let y = 1; y < H; y++) for (let x = 0; x < W; x += 4) tex += Math.abs(b[y * W + x] - b[(y - 1) * W + x]);
+  tex /= (H - 1) * (W / 4);
+  const conf = (tex > 2 && e[bi] < 0.7 * mean) ? 1 : 0;
+  return { dy, conf, same: e[M] < 0.05 };
+}
+
+function analyze() {
+  const now = performance.now();
+  if (!vid.naturalWidth) return;
+  const g = grab();
+  if (!A.prev) { A.prev = g; A.ref = g; A.refT = now; A.t = now; return; }
+  if (!measure(A.prev, g).same) {            // a new frame arrived
+    const dt = (now - A.t) / 1000; A.t = now; A.lastNew = now; A.prev = g;
+    // long baseline: compare against an older reference frame (reduces sub-pixel noise)
+    const age = (now - A.refT) / 1000;
+    const m = measure(A.ref, g);
+    A.conf = m.conf;
+    if (m.conf && age >= 0.2) {
+      const v = (m.dy / H) / age;              // screen heights / s
+      const dtu = Math.min(dt, 0.2);
+      A.v = A.v * 0.75 + v * 0.25;
+      if (!userThrottle()) A.integ = Math.max(-0.5, Math.min(0.5, A.integ + A.v * dtu));
+    }
+    if (!m.conf || age > 0.7 || Math.abs(m.dy) > M - 2) { A.ref = g; A.refT = now; }
+  }
+  control(now);
+  showAssist(now);
+}
+function userThrottle() { return held.has('w') || held.has('s'); }
+
+function control(now) {
+  const fresh = now - A.lastNew < 600 && A.conf;
+  let c = 0;
+  if (A.on && !userThrottle() && fresh) {
+    const gain = parseFloat($('#gain').value), sign = $('#assistInv').checked ? -1 : 1;
+    c = -sign * gain * (1.2 * A.v + 0.8 * A.integ);
+    c = Math.max(-0.3, Math.min(0.3, c));
+  } else if (userThrottle()) A.integ = 0;
+  A.cmd = c;
+  const out = Math.max(-1, Math.min(1, c / speed)); // compensate for the speed scaling
+  if (Math.abs(out - assistThr) > 0.02) { assistThr = out; sendInput(); }
+  else if (out === 0 && assistThr !== 0) { assistThr = 0; sendInput(); }
+}
+function showAssist(now) {
+  const el = $('#assistInfo');
+  const age = now - A.lastNew;
+  let q = !vid.naturalWidth ? 'no video' : age > 800 ? 'no new frames' : A.conf ? 'good' : 'weak (not enough texture in the image)';
+  el.textContent = `measured: ${(A.v >= 0 ? '+' : '') + A.v.toFixed(3)} screens/s ${A.v > 0.01 ? '(up)' : A.v < -0.01 ? '(down)' : ''} · confidence: ${q}` +
+    (A.on ? ` · correction: ${(A.cmd * 100).toFixed(0)}%` : '');
+}
+function setAssist(on) {
+  A.on = on; A.integ = 0; A.cmd = 0;
+  const b = $('#assistBtn'); b.textContent = on ? 'On' : 'Off'; b.classList.toggle('on', on);
+  if (!on && assistThr) { assistThr = 0; sendInput(); }
+}
+function toggleAssist() { setAssist(!A.on); }
+$('#assistBtn').addEventListener('click', (e) => { toggleAssist(); e.target.blur(); });
+$('#gain').addEventListener('change', (e) => e.target.blur());
+$('#assistInv').addEventListener('change', (e) => e.target.blur());
+setInterval(analyze, 33);
+
+// ---------- status ----------
+let lastOk = 0, wasConnected = false;
+async function poll() {
+  try {
+    const s = await (await fetch('/api/status', { cache: 'no-store' })).json();
+    const pill = $('#pill'), txt = $('#pillText'), hint = $('#hint');
+    if (s.connected) {
+      pill.className = 'pill ok'; txt.textContent = `Drone responding · ${s.target}`; hint.textContent = '';
+    } else if (s.tx > 25) {
+      pill.className = 'pill wait'; txt.textContent = `Drone not responding · ${s.target}`;
+      hint.textContent = 'Is this computer on the drone\'s Wi-Fi network? If another network (Ethernet, home Wi-Fi) is active, turn it off and power-cycle the drone.';
+    }
+    if (s.connected) wasConnected = true;
+    else if (wasConnected && s.tx > 25) hint.textContent = 'Connection lost. The drone\'s Wi-Fi may have restarted, or Windows may have switched to another network (check the Wi-Fi list).';
+    $('#links').innerHTML = 'Channels: ' + [`UDP ${s.connected ? '🟢' : '🔴'}`].concat(
+      s.links.map(l => `${l.label} ${l.ok ? '🟢' : '🔴'} <span style="opacity:.7">(${l.state})</span>`)).join(' · ');
+    if (s.error) hint.textContent = 'Send error: ' + s.error;
+    drawPad('#padL', s.axes.yaw, s.axes.thr);
+    drawPad('#padR', s.axes.roll, s.axes.pitch);
+    const v = s.video || { frames: 0, fps: 0 };
+    $('#vph').style.display = (v.frames > 0 && v.fps > 0) ? 'none' : 'flex';
+    $('#vinfo').textContent = v.frames ? `· ${v.fps} fps` : '';
+    $('#pkt').textContent = s.packet || '—';
+    $('#stat').textContent = (s.rx_changes.length ? 'drone replies: ' + s.rx_changes.join(' | ') + ' · ' : '') + `sent: ${s.tx} · received: ${s.rx}` + (s.rx_first != null ? ` · reply byte: ${s.rx_first}` : '') +
+      (s.flags.length ? ` · active: ${s.flags.join(', ')}` : '');
+    lastOk = Date.now();
+  } catch (e) {
+    $('#pill').className = 'pill'; $('#pillText').textContent = 'Cannot reach the app (is the server running?)';
+  }
+}
+setInterval(poll, 100); poll();
+</script>
+</body>
+</html>
